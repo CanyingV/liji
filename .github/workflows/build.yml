@@ -24,6 +24,10 @@ jobs:
             arch: arm64
             args: '--target aarch64-apple-darwin'
             targets: 'aarch64-apple-darwin'
+          - platform: macos-latest
+            arch: x64
+            args: '--target x86_64-apple-darwin'
+            targets: 'x86_64-apple-darwin'
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -83,7 +87,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android
 
       - uses: swatinem/rust-cache@v2
         with:
@@ -134,7 +138,7 @@ jobs:
       - uses: tauri-apps/tauri-action@v1
         with:
           mobile: android
-          args: '--apk'
+          args: '--apk --target aarch64'
 
       - name: 上传 Android 安装包
         uses: actions/upload-artifact@v4
@@ -177,4 +181,16 @@ jobs:
           draft: false
           prerelease: false
           generate_release_notes: true
+          body: |
+            ## 安装说明
+
+            - **Windows**：运行 `礼记_1.0.0_x64-setup.exe` 安装。
+            - **macOS**：下载对应架构的 `.dmg`（Apple 芯片选 `aarch64`，Intel 选 `x64`）。
+              若提示"礼记已损坏，无法打开"，这是 macOS 对未签名应用的隔离拦截，在"终端"执行后即可打开：
+              ```sh
+              xattr -cr /Applications/礼记.app
+              ```
+            - **Android**：下载 `.apk` 安装（arm64 架构）。
+
+            > 安装包未做代码签名/公证，首次打开会有系统提示属正常现象。
           files: dist/**/*
