@@ -1,7 +1,7 @@
 ![img.png](img.png)
 # 礼记
 
-用 Tauri 2 重构的本地礼单应用。前端沿用原项目的 **原生 HTML + CSS + JavaScript**，后端改为 **Rust + SQLite**，不再依赖 Python / pywebview / PyInstaller / Chaquopy。
+用 Tauri 2 重构的本地礼单应用。前端沿用原项目的 **原生 HTML + CSS + JavaScript**，后端改为 **Rust + SQLite**
 
 ## 目录结构
 
@@ -27,7 +27,6 @@ src-tauri/
 ## 与原项目的差异
 
 - 后端全部用 Rust 重写：`rusqlite` 负责 SQLite，`calamine` 读 Excel，`rust_xlsxwriter` 写 Excel。
-- 原 Python 的 `GET/POST/PUT/DELETE /api/...` 接口全部保留；前端几乎不用改，只新增 `bridge.js` 把 `fetch` 转到 Tauri `invoke`。
 - 数据库表结构（`relation` / `cate` / `gift` / `income` / `expenses`）保持不变，首次运行会把 `resources/gift` 复制到应用数据目录，之后不会覆盖已有数据。
 - 导出文件通过 Rust `save_file` command 写入系统下载目录，不再依赖 `window.pywebview.api.save_file`。
 - Tauri 移动端支持目前标记为实验性；桌面端 Win/macOS 是成熟方案。
