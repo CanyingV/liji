@@ -41,6 +41,18 @@ jobs:
         with:
           workspaces: './src-tauri -> target'
 
+      - name: 同步版本号
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_NAME" == v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          node -e "const fs=require('fs');const v='$VERSION';const p='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(p));j.version=v;fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');const c='src-tauri/Cargo.toml';let t=fs.readFileSync(c,'utf8');t=t.replace(/^version = "[^"]*"/m,'version = "'+v+'"');fs.writeFileSync(c,t)"
+          echo "版本号已同步为 $VERSION"
+
       - run: npm ci || npm install
 
       # 不传 GITHUB_TOKEN：tauri-action 会自动创建 Release 并把 bundle 目录里的
@@ -58,14 +70,14 @@ jobs:
           if [ "${{ matrix.platform }}" = "windows-latest" ]; then
             EXE=$(find src-tauri/target -name '*-setup.exe' | head -1)
             if [ -z "$EXE" ]; then echo "::error::未找到 setup.exe"; exit 1; fi
-            cp "$EXE" liji_1.0.0_x64-setup.exe
-            ls -lh liji_1.0.0_x64-setup.exe
+            cp "$EXE" "liji_${VERSION}_x64-setup.exe"
+            ls -lh "liji_${VERSION}_x64-setup.exe"
           else
             DMG=$(find src-tauri/target -name '*.dmg' | head -1)
             if [ -z "$DMG" ]; then echo "::error::未找到 dmg"; exit 1; fi
             echo "找到 DMG: $DMG"
-            cp "$DMG" liji_1.0.0_aarch64.dmg
-            ls -lh liji_1.0.0_aarch64.dmg
+            cp "$DMG" "liji_${VERSION}_aarch64.dmg"
+            ls -lh "liji_${VERSION}_aarch64.dmg"
           fi
 
       - name: 上传安装包
@@ -73,8 +85,8 @@ jobs:
         with:
           name: dist-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
-            liji_1.0.0_x64-setup.exe
-            liji_1.0.0_aarch64.dmg
+            liji_*-setup.exe
+            liji_*-aarch64.dmg
           if-no-files-found: warn
 
   android:
@@ -115,6 +127,18 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
           echo "NDK_HOME=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> $GITHUB_ENV
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> $GITHUB_ENV
+
+      - name: 同步版本号
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_NAME" == v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          node -e "const fs=require('fs');const v='$VERSION';const p='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(p));j.version=v;fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');const c='src-tauri/Cargo.toml';let t=fs.readFileSync(c,'utf8');t=t.replace(/^version = "[^"]*"/m,'version = "'+v+'"');fs.writeFileSync(c,t)"
+          echo "版本号已同步为 $VERSION"
 
       - run: npm ci || npm install
 
@@ -157,14 +181,14 @@ jobs:
             exit 1
           fi
           echo "找到 APK: $APK"
-          cp "$APK" "liji_1.0.0_arm64.apk"
-          ls -lh liji_1.0.0_arm64.apk
+          cp "$APK" "liji_${VERSION}_arm64.apk"
+          ls -lh "liji_${VERSION}_arm64.apk"
 
       - name: 上传 Android 安装包
         uses: actions/upload-artifact@v4
         with:
           name: dist-android
-          path: liji_1.0.0_arm64.apk
+          path: liji_*-arm64.apk
           if-no-files-found: error
 
   release:
@@ -190,6 +214,31 @@ jobs:
           gh release delete "$TAG" --yes 2>/dev/null || true
           echo "旧 Release 已清理"
 
+      - name: 生成安装说明
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_NAME" == v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION=$(find dist -name 'liji_*-setup.exe' -printf '%f\n' | head -1 | sed -E 's/^liji_(.*)_x64-setup\.exe$/\1/')
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          cat > release-body.md <<EOF
+          ## 安装说明
+
+          - **Windows**：运行 \`liji_${VERSION}_x64-setup.exe\` 安装。
+          - **macOS**：下载 \`liji_${VERSION}_aarch64.dmg\`（Apple 芯片）。
+            若提示"礼记已损坏，无法打开"，这是 macOS 对未签名应用的隔离拦截，在"终端"执行后即可打开：
+            \`\`\`sh
+            xattr -cr /Applications/礼记.app
+            \`\`\`
+          - **Android**：下载 \`liji_${VERSION}_arm64.apk\` 安装（arm64 架构，已签名）。
+            若手机上已装过旧版，请先卸载旧版再安装。
+
+          > 桌面安装包未做代码签名/公证，首次打开会有系统提示属正常现象。
+          EOF
+          cat release-body.md
+
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
@@ -197,19 +246,7 @@ jobs:
           draft: false
           prerelease: false
           generate_release_notes: true
-          body: |
-            ## 安装说明
-
-            - **Windows**：运行 `liji_1.0.0_x64-setup.exe` 安装。
-            - **macOS**：下载 `liji_1.0.0_aarch64.dmg`（Apple 芯片）。
-              若提示"礼记已损坏，无法打开"，这是 macOS 对未签名应用的隔离拦截，在"终端"执行后即可打开：
-              ```sh
-              xattr -cr /Applications/礼记.app
-              ```
-            - **Android**：下载 `liji_1.0.0_arm64.apk` 安装（arm64 架构，已签名）。
-              若手机上已装过旧版，请先卸载旧版再安装。
-
-            > 桌面安装包未做代码签名/公证，首次打开会有系统提示属正常现象。
+          body_path: release-body.md
           files: |
             dist/**/*.dmg
             dist/**/*.exe
