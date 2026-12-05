@@ -24,10 +24,6 @@ jobs:
             arch: arm64
             args: '--target aarch64-apple-darwin'
             targets: 'aarch64-apple-darwin'
-          - platform: macos-latest
-            arch: x64
-            args: '--target x86_64-apple-darwin'
-            targets: 'x86_64-apple-darwin'
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -185,7 +181,7 @@ jobs:
             ## 安装说明
 
             - **Windows**：运行 `礼记_1.0.0_x64-setup.exe` 安装。
-            - **macOS**：下载对应架构的 `.dmg`（Apple 芯片选 `aarch64`，Intel 选 `x64`）。
+            - **macOS**：下载 `aarch64.dmg`（Apple 芯片）。
               若提示"礼记已损坏，无法打开"，这是 macOS 对未签名应用的隔离拦截，在"终端"执行后即可打开：
               ```sh
               xattr -cr /Applications/礼记.app
