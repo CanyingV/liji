@@ -23,11 +23,7 @@ jobs:
           - platform: macos-latest
             arch: arm64
             args: '--target aarch64-apple-darwin'
-            targets: 'aarch64-apple-darwin,x86_64-apple-darwin'
-          - platform: macos-latest
-            arch: x64
-            args: '--target x86_64-apple-darwin'
-            targets: 'aarch64-apple-darwin,x86_64-apple-darwin'
+            targets: 'aarch64-apple-darwin'
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -70,8 +66,8 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       ANDROID_NDK_VERSION: '28.0.13004108'
-      ANDROID_PLATFORM: 'platforms;android-37'
-      ANDROID_BUILD_TOOLS: '37.0.0'
+      ANDROID_PLATFORM: 'platforms;android-36'
+      ANDROID_BUILD_TOOLS: '36.0.0'
     steps:
       - uses: actions/checkout@v4
 
@@ -112,6 +108,11 @@ jobs:
           if [ ! -d src-tauri/gen/android ]; then
             npm run tauri android init
           fi
+          # CLI 2.13 模板写死 compileSdk/targetSdk=37，但 SDK manager 暂无 37 包；
+          # 统一改为已安装的 36，避免 "Failed to find package platforms;android-37"
+          sed -i 's/compileSdk = 37/compileSdk = 36/; s/targetSdk = 37/targetSdk = 36/' \
+            src-tauri/gen/android/app/build.gradle.kts
+          grep -nE 'compileSdk|targetSdk' src-tauri/gen/android/app/build.gradle.kts
 
       - name: Setup Android signing
         if: startsWith(github.ref, 'refs/tags/')
@@ -133,15 +134,13 @@ jobs:
       - uses: tauri-apps/tauri-action@v1
         with:
           mobile: android
-          args: '--apk --aab'
+          args: '--apk'
 
       - name: 上传 Android 安装包
         uses: actions/upload-artifact@v4
         with:
           name: dist-android
-          path: |
-            src-tauri/gen/android/app/build/outputs/apk/**/*.apk
-            src-tauri/gen/android/app/build/outputs/bundle/**/*.aab
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: warn
 
   release:
