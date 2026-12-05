@@ -50,14 +50,30 @@ jobs:
         with:
           args: ${{ matrix.args }}
 
+      # 复制到仓库根目录再上传：避免 artifact 保留 src-tauri/target/... 深层路径，
+      # 导致 release 的 files glob 匹配不到。文件名用 ASCII，防止 GitHub 剥离中文前缀。
+      - name: 准备安装包
+        shell: bash
+        run: |
+          if [ "${{ matrix.platform }}" = "windows-latest" ]; then
+            EXE=$(find src-tauri/target -name '*-setup.exe' | head -1)
+            if [ -z "$EXE" ]; then echo "::error::未找到 setup.exe"; exit 1; fi
+            cp "$EXE" liji_1.0.0_x64-setup.exe
+            ls -lh liji_1.0.0_x64-setup.exe
+          else
+            DMG=$(find src-tauri/target -name '*-aarch64.dmg' | head -1)
+            if [ -z "$DMG" ]; then echo "::error::未找到 aarch64.dmg"; exit 1; fi
+            cp "$DMG" liji_1.0.0_aarch64.dmg
+            ls -lh liji_1.0.0_aarch64.dmg
+          fi
+
       - name: 上传安装包
         uses: actions/upload-artifact@v4
         with:
           name: dist-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
-            src-tauri/target/**/bundle/dmg/*-aarch64.dmg
-            src-tauri/target/**/bundle/dmg/*.dmg
-            src-tauri/target/**/bundle/nsis/*-setup.exe
+            liji_1.0.0_x64-setup.exe
+            liji_1.0.0_aarch64.dmg
           if-no-files-found: warn
 
   android:
@@ -140,14 +156,14 @@ jobs:
             exit 1
           fi
           echo "找到 APK: $APK"
-          cp "$APK" "礼记_1.0.0_arm64.apk"
-          ls -lh 礼记_1.0.0_arm64.apk
+          cp "$APK" "liji_1.0.0_arm64.apk"
+          ls -lh liji_1.0.0_arm64.apk
 
       - name: 上传 Android 安装包
         uses: actions/upload-artifact@v4
         with:
           name: dist-android
-          path: 礼记_1.0.0_arm64.apk
+          path: liji_1.0.0_arm64.apk
           if-no-files-found: error
 
   release:
@@ -183,17 +199,17 @@ jobs:
           body: |
             ## 安装说明
 
-            - **Windows**：运行 `礼记_1.0.0_x64-setup.exe` 安装。
-            - **macOS**：下载 `礼记_1.0.0_aarch64.dmg`（Apple 芯片）。
+            - **Windows**：运行 `liji_1.0.0_x64-setup.exe` 安装。
+            - **macOS**：下载 `liji_1.0.0_aarch64.dmg`（Apple 芯片）。
               若提示"礼记已损坏，无法打开"，这是 macOS 对未签名应用的隔离拦截，在"终端"执行后即可打开：
               ```sh
               xattr -cr /Applications/礼记.app
               ```
-            - **Android**：下载 `礼记_1.0.0_arm64.apk` 安装（arm64 架构，已签名）。
+            - **Android**：下载 `liji_1.0.0_arm64.apk` 安装（arm64 架构，已签名）。
               若手机上已装过旧版，请先卸载旧版再安装。
 
             > 桌面安装包未做代码签名/公证，首次打开会有系统提示属正常现象。
           files: |
-            dist/*.dmg
-            dist/*-setup.exe
-            dist/*.apk
+            dist/**/*.dmg
+            dist/**/*.exe
+            dist/**/*.apk

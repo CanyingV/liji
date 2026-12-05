@@ -67,9 +67,9 @@ git tag v1.0.0 && git push origin v1.0.0
 
 流水线只产出三个安装包，汇总到一个 Release：
 
-- `windows-latest`：NSIS `礼记_1.0.0_x64-setup.exe`
-- `macos-latest`：Apple 芯片 `礼记_1.0.0_aarch64.dmg`
-- `ubuntu-22.04`：arm64 `礼记_1.0.0_arm64.apk`（已签名）
+- `windows-latest`：NSIS `liji_1.0.0_x64-setup.exe`
+- `macos-latest`：Apple 芯片 `liji_1.0.0_aarch64.dmg`
+- `ubuntu-22.04`：arm64 `liji_1.0.0_arm64.apk`（已签名）
 - 汇总 job 先删除旧 Release 再重建，保证 Release 里只有这三个文件
 
 ### Android 签名
