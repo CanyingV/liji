@@ -1,0 +1,133 @@
+name: 打包三端客户端
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  desktop:
+    name: 桌面端 ${{ matrix.platform }} ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            arch: x64
+            args: ''
+            targets: ''
+          - platform: macos-latest
+            arch: arm64
+            args: '--target aarch64-apple-darwin'
+            targets: 'aarch64-apple-darwin,x86_64-apple-darwin'
+          - platform: macos-latest
+            arch: x64
+            args: '--target x86_64-apple-darwin'
+            targets: 'aarch64-apple-darwin,x86_64-apple-darwin'
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - run: npm ci || npm install
+
+      # 前端是原生 HTML/CSS/JS，无需额外构建步骤
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: ${{ matrix.args }}
+          uploadWorkflowArtifacts: true
+
+  android:
+    name: Android APK / AAB
+    runs-on: ubuntu-22.04
+    env:
+      ANDROID_NDK_VERSION: '28.0.13004108'
+      ANDROID_PLATFORM: 'platforms;android-36'
+      ANDROID_BUILD_TOOLS: '36.0.0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: |
+          sdkmanager --install "ndk;$ANDROID_NDK_VERSION" "$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> $GITHUB_ENV
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> $GITHUB_ENV
+
+      - run: npm ci || npm install
+
+      - name: Init Android project if needed
+        run: |
+          if [ ! -d src-tauri/gen/android ]; then
+            npm run tauri android init
+          fi
+
+      - name: Setup Android signing
+        if: startsWith(github.ref, 'refs/tags/') && secrets.ANDROID_KEY_BASE64 != ''
+        run: |
+          cd src-tauri/gen/android
+          echo "keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}" > keystore.properties
+          echo "password=${{ secrets.ANDROID_KEY_PASSWORD }}" >> keystore.properties
+          base64 -d <<< "${{ secrets.ANDROID_KEY_BASE64 }}" > $RUNNER_TEMP/keystore.jks
+          echo "storeFile=$RUNNER_TEMP/keystore.jks" >> keystore.properties
+
+      - uses: tauri-apps/tauri-action@v1
+        with:
+          mobile: android
+          args: '--apk --aab'
+          uploadWorkflowArtifacts: true
+
+  release:
+    name: 汇总发布
+    needs: [desktop, android]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: dist/**/*
