@@ -84,11 +84,12 @@ jobs:
         with:
           workspaces: './src-tauri -> target'
 
-      - uses: android-actions/setup-android@v3
-
+      # ubuntu-22.04 runner 已预装 Android SDK，sdkmanager 在 PATH 中
       - name: Install Android SDK components
         run: |
-          sdkmanager --install "ndk;$ANDROID_NDK_VERSION" "$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS" "ndk;$ANDROID_NDK_VERSION"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
           echo "NDK_HOME=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> $GITHUB_ENV
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> $GITHUB_ENV
 
