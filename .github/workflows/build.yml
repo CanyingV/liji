@@ -54,15 +54,24 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           args: ${{ matrix.args }}
-          uploadWorkflowArtifacts: true
+
+      # 只上传安装包，避免把 .app 内部文件/裸二进制/资源文件混进 Release
+      - name: 上传安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            src-tauri/target/**/bundle/dmg/*.dmg
+            src-tauri/target/**/bundle/nsis/*-setup.exe
+          if-no-files-found: warn
 
   android:
     name: Android APK / AAB
     runs-on: ubuntu-22.04
     env:
       ANDROID_NDK_VERSION: '28.0.13004108'
-      ANDROID_PLATFORM: 'platforms;android-36'
-      ANDROID_BUILD_TOOLS: '36.0.0'
+      ANDROID_PLATFORM: 'platforms;android-37'
+      ANDROID_BUILD_TOOLS: '37.0.0'
     steps:
       - uses: actions/checkout@v4
 
@@ -125,7 +134,15 @@ jobs:
         with:
           mobile: android
           args: '--apk --aab'
-          uploadWorkflowArtifacts: true
+
+      - name: 上传 Android 安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-android
+          path: |
+            src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+            src-tauri/gen/android/app/build/outputs/bundle/**/*.aab
+          if-no-files-found: warn
 
   release:
     name: 汇总发布
@@ -139,6 +156,20 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+
+      # 清理上一次发布遗留的旧 assets，保证 Release 只含本次安装包
+      - name: 清理旧 Release 文件
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          RELEASE=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.id' 2>/dev/null || echo "")
+          if [ -n "$RELEASE" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE}/assets" --paginate --jq '.[].id' \
+              | while read -r asset_id; do
+                  gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${asset_id}" >/dev/null || true
+                done
+          fi
 
       - uses: softprops/action-gh-release@v2
         with:
