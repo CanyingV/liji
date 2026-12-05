@@ -98,8 +98,8 @@ jobs:
           name: dist-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
             liji_*-setup.exe
-            liji_*-aarch64.dmg
-          if-no-files-found: warn
+            liji_*_aarch64.dmg
+          if-no-files-found: error
 
   android:
     name: Android APK (arm64)
@@ -212,13 +212,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dist-android
-          path: liji_*-arm64.apk
+          path: liji_*_arm64.apk
           if-no-files-found: error
 
   release:
     name: 汇总发布
     needs: [desktop, android]
-    if: always() && startsWith(github.ref, 'refs/tags/')
+    if: success() && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
