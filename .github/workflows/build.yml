@@ -18,7 +18,7 @@ jobs:
         include:
           - platform: windows-latest
             arch: x64
-            args: ''
+            args: '--bundles nsis'   # MSI 需 VBSCRIPT，CI 上常失败；只出 NSIS setup.exe
             targets: ''
           - platform: macos-latest
             arch: arm64
@@ -84,9 +84,12 @@ jobs:
         with:
           workspaces: './src-tauri -> target'
 
-      # ubuntu-22.04 runner 已预装 Android SDK，sdkmanager 在 PATH 中
+      # ubuntu-22.04 runner 已预装 Android SDK，补上 cmdline-tools 路径
       - name: Install Android SDK components
         run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
+          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager --install "platform-tools" "$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS" "ndk;$ANDROID_NDK_VERSION"
           echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
@@ -127,7 +130,9 @@ jobs:
   release:
     name: 汇总发布
     needs: [desktop, android]
-    if: always() && startsWith(github.ref, 'refs/tags/') && needs.desktop.result == 'success'
+    # matrix 中任一平台失败会让 needs.desktop.result=failure，故不据此跳过；
+    # 只要打了 tag 就汇总已成功上传的 artifact 发布
+    if: always() && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
