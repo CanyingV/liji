@@ -61,8 +61,9 @@ jobs:
             cp "$EXE" liji_1.0.0_x64-setup.exe
             ls -lh liji_1.0.0_x64-setup.exe
           else
-            DMG=$(find src-tauri/target -name '*-aarch64.dmg' | head -1)
-            if [ -z "$DMG" ]; then echo "::error::未找到 aarch64.dmg"; exit 1; fi
+            DMG=$(find src-tauri/target -name '*.dmg' | head -1)
+            if [ -z "$DMG" ]; then echo "::error::未找到 dmg"; exit 1; fi
+            echo "找到 DMG: $DMG"
             cp "$DMG" liji_1.0.0_aarch64.dmg
             ls -lh liji_1.0.0_aarch64.dmg
           fi
