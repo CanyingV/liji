@@ -1,12 +1,12 @@
 ![img.png](img.png)
-# 礼记（Tauri 版）
+# 礼记
 
 用 Tauri 2 重构的本地礼单应用。前端沿用原项目的 **原生 HTML + CSS + JavaScript**，后端改为 **Rust + SQLite**，不再依赖 Python / pywebview / PyInstaller / Chaquopy。
 
 ## 目录结构
 
 ```
-frontend/                 原生前端（由 gift 项目迁移）
+frontend/                 原生前端
   index.html
   static/style.css
   static/js/bridge.js     Tauri 适配层：fetch('/api/...') -> Rust command
@@ -15,10 +15,10 @@ frontend/                 原生前端（由 gift 项目迁移）
 src-tauri/
   src/main.rs             Tauri 入口
   src/lib.rs              Builder / setup
-  src/db.rs               SQLite 数据访问与聚合（兼容旧数据库）
+  src/db.rs               SQLite 数据访问与聚合
   src/api.rs              API 分发、Excel 导入导出、保存文件
   src/xlsx.rs             XLSX 读写封装
-  resources/gift          初始数据库（从 gift 项目复制）
+  resources/gift          初始数据库
   icons/                  应用图标
   tauri.conf.json
 .github/workflows/build.yml
@@ -54,7 +54,7 @@ npm run tauri build
 ```sh
 npm run tauri android init
 npm run tauri android dev
-npm run tauri android build -- --apk --aab
+npm run tauri android build -- --apk --target aarch64
 ```
 
 ## GitHub 三端打包
@@ -65,31 +65,21 @@ npm run tauri android build -- --apk --aab
 git tag v1.0.0 && git push origin v1.0.0
 ```
 
-流水线包含：
+流水线只产出三个安装包，汇总到一个 Release：
 
-- `windows-latest`：生成 NSIS `.exe` 与 MSI
-- `macos-latest`：分别构建 `aarch64` 与 `x86_64` 的 `.app` / `.dmg`
-- `ubuntu-22.04`：构建 Android `.apk` 与 `.aab`
-- 汇总 job：把三端产物作为一个 Release 草稿上传
+- `windows-latest`：NSIS `礼记_1.0.0_x64-setup.exe`
+- `macos-latest`：Apple 芯片 `礼记_1.0.0_aarch64.dmg`
+- `ubuntu-22.04`：arm64 `礼记_1.0.0_arm64.apk`（已签名）
+- 汇总 job 先删除旧 Release 再重建，保证 Release 里只有这三个文件
 
-### 需要配置的 Secrets
+### Android 签名
 
- Android 正式包必须签名。在仓库 Settings → Secrets and variables → Actions 添加：
+仓库内置固定签名 `.github/android/liji-release.p12`（PKCS12，别名 `liji`，密码 `liji2026`）。
+CI 里用 `keytool` 把它转成 JKS 后写入 `keystore.properties`，因此产出的 APK 是已签名的，
+可以直接安装，且后续版本升级不会因签名变化而失败。
 
-| Secret | 说明 |
-| --- | --- |
-| `ANDROID_KEY_BASE64` | `base64 upload-keystore.jks` 的结果 |
-| `ANDROID_KEY_ALIAS` | keystore 别名，通常是 `upload` |
-| `ANDROID_KEY_PASSWORD` | keystore / key 密码 |
-
-生成 keystore：
-
-```sh
-keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
-base64 -i upload-keystore.jks | pbcopy   # macOS
-```
-
-不要把 `.jks` 或 `keystore.properties` 提交进仓库。
+> 这是自签名证书，不是 Google Play 上架用的 upload key。若要上架应用商店，
+> 请自行生成正式 keystore 并把 `.github/android/liji-release.p12` 替换掉。
 
 Windows / macOS 代码签名是可选的，但正式发布强烈建议配置：不签名会产生 SmartScreen 警告；macOS 未签名/未公证的 Apple Silicon 包会提示“已损坏”。按 Tauri 官方文档配置证书 secrets 后，在 `build.yml` 的桌面 job 里加上对应签名步骤即可。
 

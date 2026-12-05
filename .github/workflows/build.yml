@@ -18,7 +18,7 @@ jobs:
         include:
           - platform: windows-latest
             arch: x64
-            args: '--bundles nsis'   # MSI 需 VBSCRIPT，CI 上常失败；只出 NSIS setup.exe
+            args: '--bundles nsis'
             targets: ''
           - platform: macos-latest
             arch: arm64
@@ -43,26 +43,25 @@ jobs:
 
       - run: npm ci || npm install
 
-      # 前端是原生 HTML/CSS/JS，无需额外构建步骤
-
+      # 不传 GITHUB_TOKEN：tauri-action 会自动创建 Release 并把 bundle 目录里的
+      # 裸二进制、资源文件、Info.plist 等全部传上去，导致 Release 混乱。
+      # 统一由最后的 release job 汇总 artifact 发布。
       - uses: tauri-apps/tauri-action@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           args: ${{ matrix.args }}
 
-      # 只上传安装包，避免把 .app 内部文件/裸二进制/资源文件混进 Release
       - name: 上传安装包
         uses: actions/upload-artifact@v4
         with:
           name: dist-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
+            src-tauri/target/**/bundle/dmg/*-aarch64.dmg
             src-tauri/target/**/bundle/dmg/*.dmg
             src-tauri/target/**/bundle/nsis/*-setup.exe
           if-no-files-found: warn
 
   android:
-    name: Android APK / AAB
+    name: Android APK (arm64)
     runs-on: ubuntu-22.04
     env:
       ANDROID_NDK_VERSION: '28.0.13004108'
@@ -89,7 +88,6 @@ jobs:
         with:
           workspaces: './src-tauri -> target'
 
-      # ubuntu-22.04 runner 已预装 Android SDK，补上 cmdline-tools 路径
       - name: Install Android SDK components
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
@@ -108,46 +106,53 @@ jobs:
           if [ ! -d src-tauri/gen/android ]; then
             npm run tauri android init
           fi
-          # CLI 2.13 模板写死 compileSdk/targetSdk=37，但 SDK manager 暂无 37 包；
-          # 统一改为已安装的 36，避免 "Failed to find package platforms;android-37"
+          # CLI 2.13 模板写死 compileSdk/targetSdk=37，但 SDK manager 暂无 37 包
           sed -i 's/compileSdk = 37/compileSdk = 36/; s/targetSdk = 37/targetSdk = 36/' \
             src-tauri/gen/android/app/build.gradle.kts
           grep -nE 'compileSdk|targetSdk' src-tauri/gen/android/app/build.gradle.kts
 
       - name: Setup Android signing
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -z "$ANDROID_KEY_BASE64" ]; then
-            echo "::warning::未配置 ANDROID_KEY_BASE64，将构建未签名安装包"
-            exit 0
-          fi
+          # 仓库内置固定签名（PKCS12），用 keytool 转成 JKS 供 Gradle 使用。
+          # 固定签名保证用户后续升级安装不会因签名变化而失败。
+          keytool -importkeystore \
+            -srckeystore .github/android/liji-release.p12 \
+            -srcstoretype PKCS12 -srcstorepass liji2026 \
+            -destkeystore "$RUNNER_TEMP/liji.jks" \
+            -deststoretype JKS -deststorepass liji2026 -destkeypass liji2026 \
+            -srcalias liji -destalias liji -noprompt
           cd src-tauri/gen/android
-          echo "keyAlias=$ANDROID_KEY_ALIAS" > keystore.properties
-          echo "password=$ANDROID_KEY_PASSWORD" >> keystore.properties
-          echo "$ANDROID_KEY_BASE64" | base64 -d > $RUNNER_TEMP/keystore.jks
-          echo "storeFile=$RUNNER_TEMP/keystore.jks" >> keystore.properties
+          echo "keyAlias=liji" > keystore.properties
+          echo "password=liji2026" >> keystore.properties
+          echo "storeFile=$RUNNER_TEMP/liji.jks" >> keystore.properties
+          echo "签名配置完成"
 
-      - uses: tauri-apps/tauri-action@v1
-        with:
-          mobile: android
-          args: '--apk --target aarch64'
+      # 直接用 CLI 构建：tauri-action 的 mobile 模式不会把 --target 传给
+      # `tauri android build`，导致产物是 universal 包。
+      - name: Build Android APK
+        run: npx tauri android build --apk --target aarch64
+
+      - name: 重命名 APK
+        run: |
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
+          if [ -z "$APK" ]; then
+            echo "::error::未找到 APK 产物"
+            exit 1
+          fi
+          echo "找到 APK: $APK"
+          cp "$APK" "礼记_1.0.0_arm64.apk"
+          ls -lh 礼记_1.0.0_arm64.apk
 
       - name: 上传 Android 安装包
         uses: actions/upload-artifact@v4
         with:
           name: dist-android
-          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
-          if-no-files-found: warn
+          path: 礼记_1.0.0_arm64.apk
+          if-no-files-found: error
 
   release:
     name: 汇总发布
     needs: [desktop, android]
-    # matrix 中任一平台失败会让 needs.desktop.result=failure，故不据此跳过；
-    # 只要打了 tag 就汇总已成功上传的 artifact 发布
     if: always() && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
@@ -156,19 +161,17 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # 清理上一次发布遗留的旧 assets，保证 Release 只含本次安装包
-      - name: 清理旧 Release 文件
+      - name: 检查产物
+        run: find dist -type f | sort
+
+      # 先彻底删除旧 Release（不删 tag），再重新创建，保证只剩本次的三个安装包。
+      - name: 清理旧 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          RELEASE=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.id' 2>/dev/null || echo "")
-          if [ -n "$RELEASE" ]; then
-            gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE}/assets" --paginate --jq '.[].id' \
-              | while read -r asset_id; do
-                  gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${asset_id}" >/dev/null || true
-                done
-          fi
+          gh release delete "$TAG" --yes 2>/dev/null || true
+          echo "旧 Release 已清理"
 
       - uses: softprops/action-gh-release@v2
         with:
@@ -181,12 +184,16 @@ jobs:
             ## 安装说明
 
             - **Windows**：运行 `礼记_1.0.0_x64-setup.exe` 安装。
-            - **macOS**：下载 `aarch64.dmg`（Apple 芯片）。
+            - **macOS**：下载 `礼记_1.0.0_aarch64.dmg`（Apple 芯片）。
               若提示"礼记已损坏，无法打开"，这是 macOS 对未签名应用的隔离拦截，在"终端"执行后即可打开：
               ```sh
               xattr -cr /Applications/礼记.app
               ```
-            - **Android**：下载 `.apk` 安装（arm64 架构）。
+            - **Android**：下载 `礼记_1.0.0_arm64.apk` 安装（arm64 架构，已签名）。
+              若手机上已装过旧版，请先卸载旧版再安装。
 
-            > 安装包未做代码签名/公证，首次打开会有系统提示属正常现象。
-          files: dist/**/*
+            > 桌面安装包未做代码签名/公证，首次打开会有系统提示属正常现象。
+          files: |
+            dist/*.dmg
+            dist/*-setup.exe
+            dist/*.apk
