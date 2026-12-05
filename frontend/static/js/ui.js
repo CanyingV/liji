@@ -65,7 +65,7 @@ function importKindDialog(kind) {
                 <input type="file" id="file-${kind}" accept=".xlsx" hidden>
             </div>
         </div>
-        <div class="import-tip">没有文件？<a href="/api/templates/${kind}" download="${tplName}" data-action="dl" data-url="/api/templates/${kind}" data-name="${tplName}">下载${isBills ? '礼单' : '随礼'}模板</a>（格式与导出一致）</div>
+        <div class="import-tip">没有文件？<a href="#" data-action="template" data-kind="${kind}" download="${tplName}">下载${isBills ? '礼单' : '随礼'}模板</a>（格式与导出一致）</div>
         <div class="modal-foot"><button class="btn ghost" data-close>关闭</button></div>`);
     const input = $('#file-' + kind);
     input.addEventListener('change', () => {
@@ -83,13 +83,7 @@ async function doImport(kind, file) {
             bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
         }
         const base64 = btoa(bin);
-        const r = await fetch('/api/imports/' + kind, {
-            method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({data: base64})
-        });
-        const d = await r.json().catch(() => ({ok: false}));
-        if (!d.ok) throw new Error(d.error || '导入失败');
-        const s = d.stat || {};
+        const s = (kind === 'bills' ? await api.importBills(base64) : await api.importExpenses(base64)) || {};
         const parts = [];
         if (kind === 'bills') {
             if (s.bills) parts.push('礼单 ' + s.bills);
@@ -110,48 +104,13 @@ async function doImport(kind, file) {
     }
 }
 
-async function downloadFile(url, name) {
-    const tinvoke = (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke) ||
-        (window.__TAURI__ && window.__TAURI__.invoke);
-    if (tinvoke) {
-        try {
-            const r = await fetch(url);
-            const blob = await r.blob();
-            const bytes = new Uint8Array(await blob.arrayBuffer());
-            let bin = '', chunk = 0x8000;
-            for (let i = 0; i < bytes.length; i += chunk)
-                bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-            const res = await tinvoke('save_file', { name, data: btoa(bin) });
-            if (res && res.ok) toast('已保存到下载目录：' + (res.path || name));
-            else throw new Error((res && res.error) || '保存失败');
-        } catch (e) {
-            toast('导出失败：' + (e.message || e), true);
-        }
-        return;
-    }
-    const api = window.pywebview && window.pywebview.api;
-    if (api && (api.save_file || api.saveFile)) {
-        try {
-            const r = await fetch(url);
-            const blob = await r.blob();
-            const buf = await blob.arrayBuffer();
-            const bytes = new Uint8Array(buf);
-            let bin = '', chunk = 0x8000;
-            for (let i = 0; i < bytes.length; i += chunk)
-                bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-            const res = await (api.save_file || api.saveFile)(name, btoa(bin));
-            if (res && res.ok) toast('已保存到下载目录：' + name);
-            else throw new Error((res && res.error) || '保存失败');
-        } catch (e) {
-            toast('导出失败：' + (e.message || e), true);
-        }
-    } else {
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = name;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
+/* 导出与模板下载均由后端生成文件并写入下载目录，返回实际保存路径。 */
+async function downloadFile(task, label, verb) {
+    try {
+        const path = await task();
+        toast('已保存到下载目录：' + (path || label));
+    } catch (e) {
+        toast((verb || '保存') + '失败：' + (e.message || e), true);
     }
 }
 
@@ -166,16 +125,9 @@ function toast(msg, bad) {
     }, 2200);
 }
 
-async function mutate(url, method, body, msg, before) {
+async function mutate(task, msg, before) {
     try {
-        const opt = {method: method || 'POST'};
-        if (body !== null && body !== undefined) {
-            opt.headers = {'Content-Type': 'application/json'};
-            opt.body = JSON.stringify(body);
-        }
-        const r = await fetch(url, opt);
-        const d = await r.json().catch(() => ({ok: true}));
-        if (!d.ok) throw new Error(d.error || '操作失败');
+        await task();
         closeModal();
         // before 返回 true 表示它已切换到别的路由，由 hashchange 负责加载
         const navigated = before ? before() === true : false;

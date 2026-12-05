@@ -15,7 +15,30 @@ pub fn run() {
             app.manage(db::AppState::new(&db_path)?);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![api::api, api::save_file])
+        .invoke_handler(tauri::generate_handler![
+            api::get_dashboard,
+            api::get_stats,
+            api::get_bills,
+            api::get_bill,
+            api::get_expenses,
+            api::create_bill,
+            api::update_bill,
+            api::delete_bill,
+            api::create_person,
+            api::update_person,
+            api::delete_person,
+            api::create_expense,
+            api::update_expense,
+            api::delete_expense,
+            api::add_manage,
+            api::update_manage,
+            api::delete_manage,
+            api::import_bills,
+            api::import_expenses,
+            api::export_bills,
+            api::export_expenses,
+            api::download_template,
+        ])
         .run(tauri::generate_context!())
         .expect("礼记启动失败");
 }
@@ -80,7 +103,7 @@ mod tests {
         .unwrap();
         let sheets = xlsx::parse(&bytes).unwrap();
         let mut conn = state.conn.lock().unwrap();
-        let stat = api::import_expenses(&mut conn, sheets).unwrap();
+        let stat = api::import_expenses_rows(&mut conn, sheets).unwrap();
         assert_eq!(stat["expenses"], 1);
         assert_eq!(stat["relations"], 1);
         assert_eq!(stat["categories"], 1);
@@ -122,7 +145,7 @@ mod tests {
         .unwrap();
         let sheets = xlsx::parse(&bytes).unwrap();
         let mut conn = state.conn.lock().unwrap();
-        let stat = api::import_bills(&mut conn, sheets).unwrap();
+        let stat = api::import_bills_rows(&mut conn, sheets).unwrap();
         assert_eq!(stat["people"], 1);
         assert_eq!(stat["bills"], 1);
         assert_eq!(stat["skipped"], 0);
@@ -159,14 +182,6 @@ mod tests {
             "礼单 (2).xlsx"
         );
         std::fs::remove_dir_all(dir).ok();
-    }
-
-    #[test]
-    fn route_id_parses_nested_paths() {
-        assert_eq!(crate::api::id_of("/api/bills/1", "/api/bills/"), Some(1));
-        assert_eq!(crate::api::id_of("/api/bills/1/people", "/api/bills/"), Some(1));
-        assert_eq!(crate::api::id_of("/api/people/12", "/api/people/"), Some(12));
-        assert_eq!(crate::api::id_of("/api/bills/abc/people", "/api/bills/"), None);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 'use strict';
 
-/* 表单提交动作：所有数据变更都经 mutate() 调用后端 API */
+/* 表单提交动作：所有数据变更都调用对应的 Tauri 命令 */
 const relField = value => ({
     name: 'relation_id', label: '关系', type: 'select', value,
     options: (data.relations || []).map(r => ({value: r.id, label: r.name})), required: true
@@ -23,14 +23,14 @@ function addBill() {
     openForm('创建礼单', '', [
         {name: 'name', label: '礼单名称', placeholder: '例如：生日', required: true},
         {name: 'date', label: '日期', type: 'date', value: today, required: true}
-    ], d => mutate('/api/bills', 'POST', d, '礼单已创建'));
+    ], d => mutate(() => api.createBill(d), '礼单已创建'));
 }
 
 function editBill(x) {
     openForm('编辑', x.name, [
         {name: 'name', label: '礼单名称', value: x.name, required: true},
         {name: 'date', label: '日期', type: 'date', value: x.date, required: true}
-    ], d => mutate('/api/bills/' + x.id, 'PUT', d, '已保存'));
+    ], d => mutate(() => api.updateBill(x.id, d), '已保存'));
 }
 
 function addPerson(id) {
@@ -39,9 +39,9 @@ function addPerson(id) {
         relField(),
         {name: 'amount', label: '金额（元）', type: 'number', min: 0, step: '0.01', placeholder: '0.00', required: true},
         {name: 'note', label: '备注', placeholder: '选填', full: true}
-    ], d => mutate('/api/bills/' + id + '/people', 'POST', {
-        ...d, amount: Number(d.amount), relation_id: Number(d.relation_id)
-    }, '已添加'));
+    ], d => mutate(() => api.createPerson(id, {
+        name: d.name, relation_id: Number(d.relation_id), amount: Number(d.amount), note: d.note
+    }), '已添加'));
 }
 
 function editPerson(x) {
@@ -50,7 +50,7 @@ function editPerson(x) {
         {name: 'name', label: '姓名', value: x.name, required: true},
         {name: 'amount', label: '金额（元）', type: 'number', min: 0, step: '0.01', value: x.amount, required: true},
         {name: 'note', label: '备注', value: x.note || '', full: true}
-    ], d => mutate('/api/people/' + x.id, 'PUT', numFields(d), '已保存'));
+    ], d => mutate(() => api.updatePerson(x.id, numFields(d)), '已保存'));
 }
 
 function addExpense() {
@@ -59,9 +59,9 @@ function addExpense() {
         cateField(), relField(),
         {name: 'amount', label: '金额（元）', type: 'number', min: 0, step: '0.01', placeholder: '0.00', required: true},
         {name: 'date', label: '日期', type: 'date', value: today, required: true}
-    ], d => mutate('/api/expenses', 'POST', {
+    ], d => mutate(() => api.createExpense({
         ...d, amount: Number(d.amount), relation_id: Number(d.relation_id), cate_id: Number(d.cate_id)
-    }, '已记录'));
+    }), '已记录'));
 }
 
 function editExpense(x) {
@@ -70,12 +70,12 @@ function editExpense(x) {
         cateField(x.cate_id), relField(x.relation_id),
         {name: 'amount', label: '金额（元）', type: 'number', min: 0, step: '0.01', value: x.amount, required: true},
         {name: 'date', label: '日期', type: 'date', value: x.date, required: true}
-    ], d => mutate('/api/expenses/' + x.id, 'PUT', numFields(d), '已保存'));
+    ], d => mutate(() => api.updateExpense(x.id, numFields(d)), '已保存'));
 }
 
 function editManage(kind, x) {
     const isRel = kind === 'relation';
     openForm(isRel ? '修改关系' : '修改分类', x.name, [
         {name: 'name', label: '名称', value: x.name, required: true, full: true}
-    ], d => mutate('/api/' + (isRel ? 'relations' : 'categories') + '/' + x.id, 'PUT', d, '已保存'));
+    ], d => mutate(() => api.updateManage(kind, x.id, d.name), '已保存'));
 }

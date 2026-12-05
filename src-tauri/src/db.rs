@@ -307,13 +307,6 @@ pub fn get_bill_page(conn: &Connection, id: i64) -> SqlResult<Option<Value>> {
     }
 }
 
-pub fn get_people_by_bill(conn: &Connection, id: i64) -> SqlResult<Option<Value>> {
-    if !bill_exists(conn, id) {
-        return Ok(None);
-    }
-    Ok(Some(Value::Array(income_rows(conn, "WHERE i.gift_id = ?1", &[id])?)))
-}
-
 pub fn get_person(conn: &Connection, id: i64) -> SqlResult<Option<Value>> {
     Ok(income_rows(conn, "WHERE i.id = ?1", &[id])?.into_iter().next())
 }
@@ -389,13 +382,6 @@ pub fn delete_expense(conn: &Connection, id: i64) -> SqlResult<()> {
 
 fn manage_table(kind: &str) -> &'static str {
     if kind == "relation" { "relation" } else { "cate" }
-}
-
-pub fn get_manage(conn: &Connection, kind: &str) -> SqlResult<Value> {
-    let table = manage_table(kind);
-    let mut stmt = conn.prepare(&format!("SELECT id, name FROM {} ORDER BY id", table))?;
-    let rows = stmt.query_map([], |r| Ok(json!({"id": integer(r, 0), "name": txt(r, 1)})))?;
-    Ok(Value::Array(rows.collect::<SqlResult<Vec<_>>>()?))
 }
 
 pub fn add_manage(conn: &Connection, kind: &str, name: &str) -> SqlResult<i64> {

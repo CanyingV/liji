@@ -90,11 +90,11 @@ function pageHead(eyebrow, title, sub, action) {
 /* ---------- 路由与按需加载 ---------- */
 /* 每个路由只请求本页数据；模板也按路由加载，不再一次性预取全部。 */
 const PAGE_APIS = {
-    dashboard: '/api/dashboard',
-    bills: '/api/bills',
-    bill: id => '/api/bills/' + encodeURIComponent(id),
-    expenses: '/api/expenses',
-    stats: '/api/stats'
+    dashboard: () => api.dashboard(),
+    bills: () => api.bills(),
+    bill: id => () => api.bill(id),
+    expenses: () => api.expenses(),
+    stats: () => api.stats()
 };
 const tplCache = {};
 let loadSeq = 0, renderSeq = 0;
@@ -114,7 +114,7 @@ function parseRoute() {
 
 async function preloadTpl(name) {
     if (tplCache[name]) return;
-    const res = await fetch('/templates/' + name + '.html');
+    const res = await fetch('./templates/' + name + '.html');
     if (!res.ok) throw new Error('模板加载失败：' + name);
     tplCache[name] = await res.text();
 }
@@ -211,11 +211,9 @@ async function loadRoute() {
     const app = $('#app');
     app.innerHTML = '<div class="empty"><div class="empty-icon">…</div><p>加载中…</p></div>';
     try {
-        const api = route.billId ? PAGE_APIS.bill(route.billId) : PAGE_APIS[route.page];
-        const res = await fetch(api);
-        const payload = await res.json().catch(() => ({}));
+        const loader = route.billId ? PAGE_APIS.bill(route.billId) : PAGE_APIS[route.page];
+        const payload = await loader();
         if (seq !== loadSeq) return;
-        if (!res.ok) throw new Error(payload.error || ('请求失败 ' + res.status));
         data = payload;
         await render();
     } catch (e) {

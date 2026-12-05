@@ -50,17 +50,19 @@ document.addEventListener('click', e => {
 
     if (a === 'export-kind') {
         const kind = el.dataset.kind;
-        const name = kind === 'bills' ? '礼单.xlsx' : '随礼.xlsx';
-        downloadFile('/api/exports/' + kind, name);
+        downloadFile(() => (kind === 'bills' ? api.exportBills() : api.exportExpenses()),
+            kind === 'bills' ? '礼单.xlsx' : '随礼.xlsx', '导出');
         return;
     }
     if (a === 'import-kind') {
         importKindDialog(el.dataset.kind);
         return;
     }
-    if (a === 'dl') {
+    if (a === 'template') {
         e.preventDefault();
-        downloadFile(el.dataset.url, el.dataset.name);
+        const kind = el.dataset.kind;
+        downloadFile(() => api.downloadTemplate(kind),
+            kind === 'bills' ? '礼单模板.xlsx' : '随礼模板.xlsx', '下载');
         return;
     }
     if (a === 'pick-file') {
@@ -81,7 +83,7 @@ document.addEventListener('click', e => {
     } else if (a === 'del-bill') {
         const x = one(data.bills);
         if (x) confirmDialog('删除礼单', '「' + x.name + '」及其下所有收礼明细都会被删除，且无法恢复', () =>
-            mutate('/api/bills/' + id, 'DELETE', null, '已删除', () => {
+            mutate(() => api.deleteBill(id), '已删除', () => {
                 if (state.billId === id) {
                     navigate('bills');   // 详情页删掉当前礼单，回到列表
                     return true;
@@ -92,19 +94,19 @@ document.addEventListener('click', e => {
     else if (a === 'edit-person') {
         const x = one(data.people);
         if (x) editPerson(x);
-    } else if (a === 'del-person') confirmDialog('删除收礼明细', '确定删除这条人员记录？', () => mutate('/api/people/' + id, 'DELETE', null, '已删除'));
+    } else if (a === 'del-person') confirmDialog('删除收礼明细', '确定删除这条人员记录？', () => mutate(() => api.deletePerson(id), '已删除'));
     else if (a === 'edit-expense') {
         const x = one(data.expenses);
         if (x) editExpense(x);
-    } else if (a === 'del-expense') confirmDialog('删除随礼记录', '确定删除这笔随礼记录？', () => mutate('/api/expenses/' + id, 'DELETE', null, '已删除'));
+    } else if (a === 'del-expense') confirmDialog('删除随礼记录', '确定删除这笔随礼记录？', () => mutate(() => api.deleteExpense(id), '已删除'));
     else if (a === 'edit-relation') {
         const x = one(data.relations);
         if (x) editManage('relation', x);
     } else if (a === 'edit-category') {
         const x = one(data.categories);
         if (x) editManage('category', x);
-    } else if (a === 'del-relation') confirmDialog('删除关系', '确定删除这个关系？', () => mutate('/api/relations/' + id, 'DELETE', null, '已删除'));
-    else if (a === 'del-category') confirmDialog('删除分类', '确定删除这个分类？', () => mutate('/api/categories/' + id, 'DELETE', null, '已删除'));
+    } else if (a === 'del-relation') confirmDialog('删除关系', '确定删除这个关系？', () => mutate(() => api.deleteManage('relation', id), '已删除'));
+    else if (a === 'del-category') confirmDialog('删除分类', '确定删除这个分类？', () => mutate(() => api.deleteManage('category', id), '已删除'));
     else if (a === 'add-relation' || a === 'add-category') {
         const isRel = a === 'add-relation';
         const input = document.getElementById(isRel ? 'relation-name' : 'category-name');
@@ -113,7 +115,7 @@ document.addEventListener('click', e => {
             toast('请先填写名称', true);
             return;
         }
-        mutate('/api/' + (isRel ? 'relations' : 'categories'), 'POST', {name}, '已添加');
+        mutate(() => api.addManage(isRel ? 'relation' : 'category', name), '已添加');
     }
 });
 
