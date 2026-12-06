@@ -1,4 +1,4 @@
-name: 打包三端客户端
+name: 打包桌面客户端
 
 on:
   workflow_dispatch:
@@ -101,123 +101,9 @@ jobs:
             liji_*_aarch64.dmg
           if-no-files-found: error
 
-  android:
-    name: Android APK (arm64)
-    runs-on: ubuntu-22.04
-    env:
-      ANDROID_NDK_VERSION: '28.0.13004108'
-      ANDROID_PLATFORM: 'platforms;android-36'
-      ANDROID_BUILD_TOOLS: '36.0.0'
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: lts/*
-          cache: npm
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
-
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: './src-tauri -> target'
-
-      - name: Install Android SDK components
-        run: |
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
-          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
-          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager --install "platform-tools" "$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS" "ndk;$ANDROID_NDK_VERSION"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
-          echo "NDK_HOME=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> $GITHUB_ENV
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> $GITHUB_ENV
-
-      - name: 同步版本号
-        shell: bash
-        run: |
-          if [[ "$GITHUB_REF_NAME" == v* ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          else
-            VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          fi
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          cat > sync-version.cjs <<'JS'
-          const fs = require('fs');
-          const v = process.argv[2];
-          const p = 'src-tauri/tauri.conf.json';
-          const j = JSON.parse(fs.readFileSync(p, 'utf8'));
-          j.version = v;
-          fs.writeFileSync(p, JSON.stringify(j, null, 2) + '\n');
-          const c = 'src-tauri/Cargo.toml';
-          let t = fs.readFileSync(c, 'utf8');
-          t = t.replace(/^version = "[^"]*"/m, 'version = "' + v + '"');
-          fs.writeFileSync(c, t);
-          JS
-          node sync-version.cjs "$VERSION"
-          echo "版本号已同步为 $VERSION"
-
-      - run: npm ci || npm install
-
-      - name: Init Android project if needed
-        run: |
-          if [ ! -d src-tauri/gen/android ]; then
-            npm run tauri android init
-          fi
-          # CLI 2.13 模板写死 compileSdk/targetSdk=37，但 SDK manager 暂无 37 包
-          sed -i 's/compileSdk = 37/compileSdk = 36/; s/targetSdk = 37/targetSdk = 36/' \
-            src-tauri/gen/android/app/build.gradle.kts
-          grep -nE 'compileSdk|targetSdk' src-tauri/gen/android/app/build.gradle.kts
-
-      - name: Setup Android signing
-        run: |
-          # 仓库内置固定签名（PKCS12），用 keytool 转成 JKS 供 Gradle 使用。
-          # 固定签名保证用户后续升级安装不会因签名变化而失败。
-          keytool -importkeystore \
-            -srckeystore .github/android/liji-release.p12 \
-            -srcstoretype PKCS12 -srcstorepass liji2026 \
-            -destkeystore "$RUNNER_TEMP/liji.jks" \
-            -deststoretype JKS -deststorepass liji2026 -destkeypass liji2026 \
-            -srcalias liji -destalias liji -noprompt
-          cd src-tauri/gen/android
-          echo "keyAlias=liji" > keystore.properties
-          echo "password=liji2026" >> keystore.properties
-          echo "storeFile=$RUNNER_TEMP/liji.jks" >> keystore.properties
-          echo "签名配置完成"
-
-      # 直接用 CLI 构建：tauri-action 的 mobile 模式不会把 --target 传给
-      # `tauri android build`，导致产物是 universal 包。
-      - name: Build Android APK
-        run: npx tauri android build --apk --target aarch64
-
-      - name: 重命名 APK
-        run: |
-          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
-          if [ -z "$APK" ]; then
-            echo "::error::未找到 APK 产物"
-            exit 1
-          fi
-          echo "找到 APK: $APK"
-          cp "$APK" "liji_${VERSION}_arm64.apk"
-          ls -lh "liji_${VERSION}_arm64.apk"
-
-      - name: 上传 Android 安装包
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-android
-          path: liji_*_arm64.apk
-          if-no-files-found: error
-
   release:
     name: 汇总发布
-    needs: [desktop, android]
+    needs: [desktop]
     if: success() && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
@@ -229,7 +115,7 @@ jobs:
       - name: 检查产物
         run: find dist -type f | sort
 
-      # 先彻底删除旧 Release（不删 tag），再重新创建，保证只剩本次的三个安装包。
+      # 先彻底删除旧 Release（不删 tag），再重新创建，保证只剩本次的两个安装包。
       - name: 清理旧 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -256,8 +142,6 @@ jobs:
             \`\`\`sh
             xattr -cr /Applications/礼记.app
             \`\`\`
-          - **Android**：下载 \`liji_${VERSION}_arm64.apk\` 安装（arm64 架构，已签名）。
-            若手机上已装过旧版，请先卸载旧版再安装。
 
           > 桌面安装包未做代码签名/公证，首次打开会有系统提示属正常现象。
           EOF
@@ -274,4 +158,3 @@ jobs:
           files: |
             dist/**/*.dmg
             dist/**/*.exe
-            dist/**/*.apk
